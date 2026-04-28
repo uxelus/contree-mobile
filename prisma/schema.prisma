@@ -1,0 +1,256 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum WalletTransactionKind {
+  GRANT
+  DAILY_REWARD
+  TABLE_BUY_IN
+  MATCH_PAYOUT
+  ADMIN_ADJUSTMENT
+  REFUND
+  PENALTY
+}
+
+enum MatchStatus {
+  PENDING
+  IN_PROGRESS
+  FINISHED
+  CANCELLED
+  FORFEITED
+}
+
+enum ParticipantRole {
+  HUMAN
+  BOT
+}
+
+enum ParticipantOutcome {
+  WIN
+  LOSS
+  DRAW
+  FORFEIT
+  UNKNOWN
+}
+
+enum MissionPeriod {
+  DAILY
+  WEEKLY
+  EVENT
+  SEASONAL
+}
+
+model User {
+  id                 String              @id @default(cuid())
+  username           String              @unique
+  email              String?             @unique
+  passwordHash       String
+  isAdmin            Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  profile            Profile?
+  settings           UserSettings?
+  wallet             Wallet?
+  stats              PlayerStats?
+  sessions           Session[]
+  socialConnections  SocialConnection[]
+  walletTransactions WalletTransaction[]
+  matchParticipants  MatchParticipant[]
+  missionProgress    MissionProgress[]
+}
+
+model Profile {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  pseudo     String
+  firstName  String?
+  country    String?
+  city       String?
+  avatarUrl  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserSettings {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  language     String   @default("fr")
+  soundEnabled Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AppSetting {
+  key       String   @id
+  valueJson String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  tokenHash    String   @unique
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SocialConnection {
+  id           String   @id @default(cuid())
+  userId       String
+  provider     String
+  providerUser String
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerUser])
+}
+
+model Wallet {
+  id                String              @id @default(cuid())
+  userId            String              @unique
+  currencyCode      String              @default("CESTERSE")
+  balance           Int                 @default(0)
+  lastDailyCreditAt DateTime?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions      WalletTransaction[]
+}
+
+model WalletTransaction {
+  id           String                @id @default(cuid())
+  userId       String
+  walletId     String
+  kind         WalletTransactionKind
+  amount       Int
+  balanceAfter Int
+  reason       String
+  metadataJson String?
+  createdAt    DateTime              @default(now())
+  user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wallet       Wallet                @relation(fields: [walletId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model PlayerStats {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  gamesPlayed       Int      @default(0)
+  wins              Int      @default(0)
+  losses            Int      @default(0)
+  totalPointsFor    Int      @default(0)
+  totalPointsAgainst Int     @default(0)
+  netCesterse       Int      @default(0)
+  bestStakeWin      Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model GameDefinition {
+  code        String     @id
+  name        String
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  gameModes   GameMode[]
+}
+
+model GameMode {
+  id               String             @id @default(cuid())
+  gameCode         String
+  slug             String             @unique
+  name             String
+  description      String?
+  targetScore      Int?
+  minStake         Int                @default(0)
+  maxStake         Int?
+  usesBots         Boolean            @default(false)
+  isRanked         Boolean            @default(false)
+  sortOrder        Int                @default(0)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  game             GameDefinition     @relation(fields: [gameCode], references: [code], onDelete: Cascade)
+  matches          Match[]
+  missionDefinitions MissionDefinition[]
+}
+
+model Match {
+  id              String             @id @default(cuid())
+  gameModeId      String
+  status          MatchStatus        @default(PENDING)
+  stake           Int                @default(0)
+  targetScore     Int?
+  winningTeam     Int?
+  startedAt       DateTime?
+  endedAt         DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  gameMode        GameMode           @relation(fields: [gameModeId], references: [id], onDelete: Cascade)
+  participants    MatchParticipant[]
+
+  @@index([gameModeId, createdAt])
+}
+
+model MatchParticipant {
+  id             String             @id @default(cuid())
+  matchId        String
+  userId         String?
+  displayName    String
+  seat           Int
+  team           Int
+  role           ParticipantRole
+  outcome        ParticipantOutcome @default(UNKNOWN)
+  score          Int                @default(0)
+  pointsFor      Int                @default(0)
+  pointsAgainst  Int                @default(0)
+  payout         Int                @default(0)
+  netChange      Int                @default(0)
+  createdAt      DateTime           @default(now())
+  match          Match              @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user           User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+}
+
+model MissionDefinition {
+  id            String        @id @default(cuid())
+  gameModeId    String?
+  slug          String        @unique
+  title         String
+  description   String
+  period        MissionPeriod
+  rewardAmount  Int           @default(0)
+  objectiveJson String
+  isActive      Boolean       @default(true)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  gameMode      GameMode?     @relation(fields: [gameModeId], references: [id], onDelete: SetNull)
+  progresses    MissionProgress[]
+}
+
+model MissionProgress {
+  id                String    @id @default(cuid())
+  missionDefinitionId String
+  userId            String
+  progress          Int       @default(0)
+  target            Int       @default(0)
+  completedAt       DateTime?
+  claimedAt         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  missionDefinition MissionDefinition @relation(fields: [missionDefinitionId], references: [id], onDelete: Cascade)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([missionDefinitionId, userId])
+}
