@@ -335,29 +335,42 @@ function chooseBidFromEvaluation(player, evaluation, current) {
   const profile = evaluation.suits[evaluation.bestSuit];
   if (evaluation.bestStrength < 60) return null;
   if (
-    evaluation.bestStrength >= 126 &&
+    evaluation.bestStrength >= 136 &&
     profile.length >= 6 &&
     profile.controlCount >= 4 &&
-    evaluation.sideAces >= 1
+    evaluation.sideAces >= 2
   ) {
     return { type: "capot", player, suit: evaluation.bestSuit, value: "capot" };
   }
   const bidLadder = [
-    { threshold: 114, value: 160 },
-    { threshold: 106, value: 150 },
-    { threshold: 98, value: 140 },
-    { threshold: 90, value: 130 },
-    { threshold: 82, value: 120 },
-    { threshold: 74, value: 110 },
-    { threshold: 68, value: 100 },
+    { threshold: 126, value: 160 },
+    { threshold: 116, value: 150 },
+    { threshold: 107, value: 140 },
+    { threshold: 98, value: 130 },
+    { threshold: 89, value: 120 },
+    { threshold: 80, value: 110 },
+    { threshold: 72, value: 100 },
     { threshold: 63, value: 90 },
     { threshold: 60, value: 80 },
   ];
   const rung = bidLadder.find((entry) => evaluation.bestStrength >= entry.threshold);
   if (!rung) return null;
-  const minimum = current ? numericBidValue(current) + 10 : 80;
-  const proposedValue = Math.max(minimum, rung.value);
+  if (!current) {
+    return { type: "bid", player, suit: evaluation.bestSuit, value: rung.value };
+  }
+
+  let proposedValue = numericBidValue(current) + 10;
   if (proposedValue > 160) return null;
+  if (evaluation.bestStrength < thresholdForBid(proposedValue)) return null;
+
+  while (
+    proposedValue + 10 <= 160 &&
+    proposedValue + 10 <= rung.value &&
+    evaluation.bestStrength >= thresholdForBid(proposedValue + 10) + 8
+  ) {
+    proposedValue += 10;
+  }
+
   return { type: "bid", player, suit: evaluation.bestSuit, value: proposedValue };
 }
 
@@ -437,7 +450,21 @@ function shouldCounterContract(evaluation, current) {
   const target = numericBidValue(current);
   const contractProfile = evaluation.suits[current.suit];
   const sameSuitResistance = contractProfile.length >= 3 ? 8 : 0;
-  return evaluation.defenseStrength + sameSuitResistance >= target - 12;
+  return evaluation.defenseStrength + sameSuitResistance >= target - 2;
+}
+
+function thresholdForBid(value) {
+  return {
+    80: 60,
+    90: 63,
+    100: 72,
+    110: 80,
+    120: 89,
+    130: 98,
+    140: 107,
+    150: 116,
+    160: 126,
+  }[value] ?? 999;
 }
 
 function leadScore(card, trump, hand, play, player, context) {
