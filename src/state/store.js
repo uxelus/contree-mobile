@@ -34,6 +34,7 @@ export function createInitialState() {
     user: null,
     accounts: {},
     homePanel: "play",
+    homeMenuOpen: false,
     homeOverlay: { type: null, tab: "profile" },
     gameOverlay: { type: null },
     rewards: {

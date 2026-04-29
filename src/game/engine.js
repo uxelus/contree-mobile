@@ -105,15 +105,16 @@ export function chooseBotBid(player, hand, bidding) {
   const current = bidding.highestBid;
   const canCounterNow = canCounter(player, bidding);
   const canSurcounterNow = canSurcounter(player, bidding);
+  const partnerBid = current && teamOf(player) === current.team ? current : null;
 
   if (bidding.multiplier !== 1) {
-    if (canSurcounterNow && evaluation.bestStrength >= 86) {
+    if (canSurcounterNow && evaluation.bestStrength >= 112) {
       return { type: "surcounter", player };
     }
     return { type: "pass", player };
   }
 
-  if (canSurcounterNow && evaluation.bestStrength >= 86) {
+  if (canSurcounterNow && evaluation.bestStrength >= 112) {
     return { type: "surcounter", player };
   }
 
@@ -121,12 +122,24 @@ export function chooseBotBid(player, hand, bidding) {
     current &&
     teamOf(player) !== current.team &&
     canCounterNow &&
-    evaluation.bestStrength + evaluation.sideAces * 5 >= numericBidValue(current) + 20
+    shouldCounterContract(evaluation, current)
   ) {
     return { type: "counter", player };
   }
 
-  const candidate = chooseBidFromEvaluation(player, evaluation);
+  const candidate = chooseBidFromEvaluation(player, evaluation, current);
+  if (!candidate) {
+    return { type: "pass", player };
+  }
+
+  if (
+    partnerBid &&
+    candidate.suit !== partnerBid.suit &&
+    numericBidValue(candidate) <= numericBidValue(partnerBid) + 10
+  ) {
+    return { type: "pass", player };
+  }
+
   if (candidate && isBidHigher(candidate, current) && (!current || current.bidder !== player)) {
     return candidate;
   }
@@ -137,22 +150,23 @@ export function chooseBotBid(player, hand, bidding) {
 export function chooseBotCard(player, hand, play) {
   const valid = getValidCards(hand, play.trick, play.contract.suit, player);
   const trump = play.contract.suit;
+  const context = buildPlayContext(play, hand);
 
   if (!play.trick.length) {
-    return [...valid].sort((a, b) => leadScore(b, trump) - leadScore(a, trump))[0];
+    return [...valid].sort((a, b) => leadScore(b, trump, hand, play, player, context) - leadScore(a, trump, hand, play, player, context))[0];
   }
 
   const currentWinner = determineTrickWinner(play.trick, trump).player;
   if (currentWinner === partnerOf(player)) {
-    return [...valid].sort((a, b) => discardScore(a, trump) - discardScore(b, trump))[0];
+    return [...valid].sort((a, b) => discardScore(a, trump, hand, play, context) - discardScore(b, trump, hand, play, context))[0];
   }
 
   const winningCards = valid.filter((card) => wouldCardWin(card, play.trick, trump, player));
   if (winningCards.length) {
-    return [...winningCards].sort((a, b) => discardScore(a, trump) - discardScore(b, trump))[0];
+    return [...winningCards].sort((a, b) => winningCost(a, trump, hand, play, context) - winningCost(b, trump, hand, play, context))[0];
   }
 
-  return [...valid].sort((a, b) => discardScore(a, trump) - discardScore(b, trump))[0];
+  return [...valid].sort((a, b) => discardScore(a, trump, hand, play, context) - discardScore(b, trump, hand, play, context))[0];
 }
 
 export function determineTrickWinner(trick, trump) {
@@ -317,44 +331,199 @@ export function computeRoundScores({ contract, success, rawPoints, belote, capot
 
 export { PLAYER_LAYOUT, SUITS };
 
-function chooseBidFromEvaluation(player, evaluation) {
-  if (evaluation.bestStrength < 52) return null;
-  if (evaluation.bestStrength >= 108) {
+function chooseBidFromEvaluation(player, evaluation, current) {
+  const profile = evaluation.suits[evaluation.bestSuit];
+  if (evaluation.bestStrength < 60) return null;
+  if (
+    evaluation.bestStrength >= 126 &&
+    profile.length >= 6 &&
+    profile.controlCount >= 4 &&
+    evaluation.sideAces >= 1
+  ) {
     return { type: "capot", player, suit: evaluation.bestSuit, value: "capot" };
   }
-  const proposedValue = Math.max(80, Math.min(160, 80 + Math.floor((evaluation.bestStrength - 52) / 7) * 10));
+  const bidLadder = [
+    { threshold: 114, value: 160 },
+    { threshold: 106, value: 150 },
+    { threshold: 98, value: 140 },
+    { threshold: 90, value: 130 },
+    { threshold: 82, value: 120 },
+    { threshold: 74, value: 110 },
+    { threshold: 68, value: 100 },
+    { threshold: 63, value: 90 },
+    { threshold: 60, value: 80 },
+  ];
+  const rung = bidLadder.find((entry) => evaluation.bestStrength >= entry.threshold);
+  if (!rung) return null;
+  const minimum = current ? numericBidValue(current) + 10 : 80;
+  const proposedValue = Math.max(minimum, rung.value);
+  if (proposedValue > 160) return null;
   return { type: "bid", player, suit: evaluation.bestSuit, value: proposedValue };
 }
 
 function evaluateHandForBidding(hand) {
-  const perSuit = {};
+  const suits = {};
+  let sideAces = 0;
+  let sideTens = 0;
+  let voidCount = 0;
+  let singletonCount = 0;
+
   for (const suit of SUITS) {
     const cards = hand.filter((card) => card.suit === suit.key);
-    let strength = cards.length * 4;
+    const ranks = cards.map((card) => card.rank);
+    const length = cards.length;
+    let strength = [0, 0, 0, 4, 14, 25, 36, 48, 60][length];
+
     for (const card of cards) {
-      strength += { J: 30, "9": 24, A: 14, "10": 10, K: 7, Q: 5, "8": 1, "7": 0 }[card.rank];
+      strength += { J: 36, "9": 28, A: 16, "10": 13, K: 8, Q: 7, "8": 1, "7": 0 }[card.rank];
     }
-    if (cards.some((card) => card.rank === "J") && cards.some((card) => card.rank === "9")) strength += 18;
-    if (cards.some((card) => card.rank === "K") && cards.some((card) => card.rank === "Q")) strength += 6;
-    if (cards.some((card) => card.rank === "A") && cards.some((card) => card.rank === "10")) strength += 5;
-    perSuit[suit.key] = strength;
+
+    if (ranks.includes("J") && ranks.includes("9")) strength += 24;
+    if (ranks.includes("J") && ranks.includes("A")) strength += 9;
+    if (ranks.includes("9") && ranks.includes("A")) strength += 8;
+    if (ranks.includes("A") && ranks.includes("10")) strength += 8;
+    if (ranks.includes("K") && ranks.includes("Q")) strength += 7;
+    if (length >= 5 && ranks.includes("J")) strength += 10;
+    if (length >= 5 && ranks.includes("9")) strength += 8;
+    if (length >= 6) strength += 10;
+
+    const controlCount = cards.filter((card) => ["J", "9", "A", "10"].includes(card.rank)).length;
+    suits[suit.key] = { suit: suit.key, cards, ranks, length, strength, controlCount };
+
+    for (const card of cards) {
+      if (card.rank === "A") sideAces += 1;
+      if (card.rank === "10") sideTens += 1;
+    }
+    if (!length) voidCount += 1;
+    if (length === 1) singletonCount += 1;
   }
 
-  const bestSuit = Object.entries(perSuit).sort((a, b) => b[1] - a[1])[0][0];
-  return { perSuit, bestSuit, bestStrength: perSuit[bestSuit], sideAces: hand.filter((card) => card.rank === "A").length };
+  for (const suit of SUITS) {
+    const profile = suits[suit.key];
+    const sideBonus = SUITS.filter((entry) => entry.key !== suit.key).reduce((sum, sideSuit) => {
+      const sideCards = suits[sideSuit.key].cards;
+      if (sideCards.some((card) => card.rank === "A")) sum += 7;
+      if (
+        sideCards.some((card) => card.rank === "10") &&
+        sideCards.some((card) => ["A", "K", "Q", "J"].includes(card.rank))
+      ) {
+        sum += 4;
+      }
+      return sum;
+    }, 0);
+    profile.strength += sideBonus + voidCount * 3 + singletonCount * 2;
+  }
+
+  const bestSuit = Object.values(suits).sort((a, b) => b.strength - a.strength)[0].suit;
+  const defenseStrength =
+    sideAces * 10 +
+    sideTens * 4 +
+    voidCount * 5 +
+    Object.values(suits).reduce((sum, profile) => sum + Math.min(profile.controlCount, 2) * 5, 0);
+
+  return {
+    suits,
+    bestSuit,
+    bestStrength: suits[bestSuit].strength,
+    sideAces,
+    sideTens,
+    defenseStrength,
+    voidCount,
+    singletonCount,
+  };
 }
 
-function leadScore(card, trump) {
-  return cardPoints(card, trump) + (card.suit === trump ? 8 : 0) + (card.rank === "A" ? 4 : 0);
+function shouldCounterContract(evaluation, current) {
+  const target = numericBidValue(current);
+  const contractProfile = evaluation.suits[current.suit];
+  const sameSuitResistance = contractProfile.length >= 3 ? 8 : 0;
+  return evaluation.defenseStrength + sameSuitResistance >= target - 12;
 }
 
-function discardScore(card, trump) {
-  return cardPoints(card, trump) + (card.suit === trump ? 3 : 0);
+function leadScore(card, trump, hand, play, player, context) {
+  const isTrump = card.suit === trump;
+  const profile = summarizeSuit(hand, card.suit);
+  const master = isMasterCard(card, context.unseenBySuit, trump);
+  const attacking = teamOf(player) === play.contract.team;
+  let score = cardPoints(card, trump);
+
+  if (isTrump) {
+    score += profile.length >= 4 ? 14 : 4;
+    score += attacking ? 10 : -2;
+    score += master ? 10 : 0;
+    score += { J: 10, "9": 7, A: 4, "10": 3, K: 1, Q: 0, "8": -2, "7": -3 }[card.rank];
+  } else {
+    score += master ? 14 : 0;
+    score += card.rank === "A" ? 10 : 0;
+    score += card.rank === "10" && master ? 5 : 0;
+    score += profile.length <= 2 && ["A", "10"].includes(card.rank) ? 4 : 0;
+    score -= profile.length >= 4 && card.rank === "A" ? 3 : 0;
+  }
+
+  if (play.completedTricks.length >= 5) {
+    score += master ? 5 : 0;
+  }
+
+  return score;
+}
+
+function discardScore(card, trump, hand, play, context) {
+  const isTrump = card.suit === trump;
+  const profile = summarizeSuit(hand, card.suit);
+  const master = isMasterCard(card, context.unseenBySuit, trump);
+  let score = cardPoints(card, trump) * 6;
+
+  if (isTrump) score += 24;
+  if (master) score += 16;
+  if (profile.length === 1) score -= 3;
+  if (!isTrump && ["7", "8", "9"].includes(card.rank)) score -= 4;
+  if (!isTrump && card.rank === "10" && !master) score += 5;
+
+  return score;
+}
+
+function winningCost(card, trump, hand, play, context) {
+  let score = discardScore(card, trump, hand, play, context);
+  if (card.suit === trump) score += 12;
+  if (play.trick.length === 3) score -= cardPoints(card, trump);
+  return score;
 }
 
 function wouldCardWin(card, trick, trump, player) {
   const next = [...trick, { player, card }];
   return determineTrickWinner(next, trump).player === player;
+}
+
+function summarizeSuit(hand, suit) {
+  const cards = hand.filter((card) => card.suit === suit);
+  return {
+    length: cards.length,
+  };
+}
+
+function buildPlayContext(play, hand) {
+  const knownCards = new Set(hand.map((card) => card.id));
+  for (const trick of play.completedTricks) {
+    for (const entry of trick) knownCards.add(entry.card.id);
+  }
+  for (const entry of play.trick) {
+    knownCards.add(entry.card.id);
+  }
+
+  const unseenBySuit = {};
+  for (const suit of SUITS) {
+    unseenBySuit[suit.key] = createDeck()
+      .filter((card) => card.suit === suit.key && !knownCards.has(card.id))
+      .map((card) => card.rank);
+  }
+  return { unseenBySuit };
+}
+
+function isMasterCard(card, unseenBySuit, trump) {
+  const unseen = unseenBySuit[card.suit] || [];
+  const order = card.suit === trump ? TRUMP_ORDER : PLAIN_ORDER;
+  const myIndex = order.indexOf(card.rank);
+  return unseen.every((rank) => order.indexOf(rank) >= myIndex);
 }
 
 function randomInt(min, max) {

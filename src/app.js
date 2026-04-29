@@ -391,6 +391,15 @@ async function handleAction(action) {
     playSound(state, "button");
     closeHomeOverlay();
   }
+  if (action === "toggle-home-menu") {
+    playSound(state, "button");
+    state.homeMenuOpen = !state.homeMenuOpen;
+    render();
+  }
+  if (action === "close-home-menu") {
+    state.homeMenuOpen = false;
+    render();
+  }
   if (action === "close-game-overlay") {
     playSound(state, "button");
     closeGameOverlay();
@@ -418,6 +427,7 @@ function startMatch() {
   clearPendingTimer();
   clearTurnTimer();
   state.homeNotice = "";
+  state.homeMenuOpen = false;
   state.homeOverlay = { type: null, tab: "profile" };
   state.screen = "game";
   state.gameOverlay = { type: null };
@@ -817,6 +827,7 @@ function goToHome() {
   clearPendingTimer();
   clearTurnTimer();
   state.screen = "home";
+  state.homeMenuOpen = false;
   state.homeOverlay = { type: null, tab: "profile" };
   state.gameOverlay = { type: null };
   if (state.user) {
@@ -843,6 +854,7 @@ async function logout() {
   state.auth.error = "";
   state.currentTable = null;
   state.modal = { type: null, error: "" };
+  state.homeMenuOpen = false;
   state.homeOverlay = { type: null, tab: "profile" };
   state.gameOverlay = { type: null };
   clearSession();
@@ -850,6 +862,7 @@ async function logout() {
 }
 
 function openStakeModal() {
+  state.homeMenuOpen = false;
   state.modal = { type: "stake", error: "" };
   render();
 }
@@ -870,6 +883,7 @@ function openHomeOverlay(type) {
           : type === "admin"
             ? "dashboard"
             : "tables";
+  state.homeMenuOpen = false;
   state.homeOverlay = { type, tab: defaultTab };
   if (type === "leaderboard") {
     void syncLeaderboard({ silent: true, renderAfter: true });
@@ -881,6 +895,7 @@ function openHomeOverlay(type) {
 }
 
 function closeHomeOverlay() {
+  state.homeMenuOpen = false;
   state.homeOverlay = { type: null, tab: "profile" };
   render();
 }

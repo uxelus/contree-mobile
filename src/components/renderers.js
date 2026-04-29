@@ -65,43 +65,42 @@ export function renderHomeScreen(state, selectors) {
       <section class="panel home-mobile-card">
         <div class="home-mobile-topbar">
           <div class="home-mobile-topbar-left">
-            <span class="home-top-icon" aria-hidden="true">${renderUiIcon("home")}</span>
-            <div class="topbar-balance-pill">
-              <small>Solde</small>
-              <strong>${formatCurrency(state.user?.wallet?.balance ?? 0)}</strong>
+            <div class="home-menu-anchor">
+              <button class="home-top-icon home-menu-trigger" type="button" data-action="toggle-home-menu" aria-label="Menu">
+                ${renderUiIcon("menu")}
+              </button>
+              ${state.homeMenuOpen ? `
+                <button class="home-menu-backdrop" type="button" data-action="close-home-menu" aria-label="Fermer le menu"></button>
+                <div class="home-menu-dropdown">
+                  ${state.user?.isAdmin ? `
+                    <button class="home-menu-item" type="button" data-home-overlay="admin">
+                      <span class="home-menu-item-icon" aria-hidden="true">${renderUiIcon("admin")}</span>
+                      <span>Backoffice</span>
+                    </button>
+                  ` : ""}
+                  <button class="home-menu-item" type="button" data-home-overlay="settings">
+                    <span class="home-menu-item-icon" aria-hidden="true">${renderUiIcon("settings")}</span>
+                    <span>Configurer</span>
+                  </button>
+                  <button class="home-menu-item danger" type="button" data-action="logout">
+                    <span class="home-menu-item-icon" aria-hidden="true">${renderUiIcon("exit")}</span>
+                    <span>Se déconnecter</span>
+                  </button>
+                </div>
+              ` : ""}
             </div>
-          </div>
-          <div class="toolbar">
-            ${state.user?.isAdmin ? `<button class="secondary icon-only-button" data-home-overlay="admin" aria-label="Admin">${renderUiIcon("admin")}</button>` : ""}
-            <button class="secondary icon-only-button" data-action="logout" aria-label="Quitter">${renderUiIcon("exit")}</button>
+            <div class="topbar-balance-coin">
+              <span class="wallet-coin" aria-hidden="true">${renderUiIcon("coin")}</span>
+              <strong>${state.user?.wallet?.balance ?? 0}</strong>
+            </div>
           </div>
         </div>
 
         <div class="home-mobile-hero">
           <h1 class="title">Bonjour ${escapeHtml(displayName)}</h1>
-          <p class="subtitle">Sélectionnez une action. Chaque espace s’ouvre maintenant en overlay plein écran mobile.</p>
         </div>
 
         ${state.homeNotice ? `<div class="form-success mobile-inline-message">${escapeHtml(state.homeNotice)}</div>` : ""}
-
-        <div class="home-mobile-actions">
-          <button class="home-mobile-action" data-home-overlay="play" aria-label="Jouer">
-            <span class="home-mobile-icon" aria-hidden="true">${renderUiIcon("cards")}</span>
-            <span class="home-action-tooltip">Jouer</span>
-          </button>
-          <button class="home-mobile-action" data-home-overlay="leaderboard" aria-label="Classement">
-            <span class="home-mobile-icon" aria-hidden="true">${renderUiIcon("trophy")}</span>
-            <span class="home-action-tooltip">Classement</span>
-          </button>
-          <button class="home-mobile-action" data-home-overlay="account" aria-label="Mon compte">
-            <span class="home-mobile-icon" aria-hidden="true">${renderUiIcon("user")}</span>
-            <span class="home-action-tooltip">Mon compte</span>
-          </button>
-          <button class="home-mobile-action" data-home-overlay="settings" aria-label="Configurer">
-            <span class="home-mobile-icon" aria-hidden="true">${renderUiIcon("settings")}</span>
-            <span class="home-action-tooltip">Configurer</span>
-          </button>
-        </div>
 
         <div class="home-mobile-footer">
           <div class="home-mobile-footer-card">
@@ -112,8 +111,25 @@ export function renderHomeScreen(state, selectors) {
           <div class="home-mobile-footer-card">
             <small>Objectif</small>
             <strong>701</strong>
-            <span>Parties rapides mobile</span>
+            <span>Partie rapide</span>
           </div>
+        </div>
+
+        <div class="home-mobile-spacer" aria-hidden="true"></div>
+
+        <div class="home-mobile-actions home-mobile-actions-docked">
+          <button class="home-mobile-action action-play" data-home-overlay="play" aria-label="Jouer">
+            <span class="home-mobile-icon" aria-hidden="true">${renderUiIcon("cards")}</span>
+            <span class="home-action-tooltip">Jouer</span>
+          </button>
+          <button class="home-mobile-action action-leaderboard" data-home-overlay="leaderboard" aria-label="Classement">
+            <span class="home-mobile-icon" aria-hidden="true">${renderUiIcon("trophy")}</span>
+            <span class="home-action-tooltip">Classement</span>
+          </button>
+          <button class="home-mobile-action action-account" data-home-overlay="account" aria-label="Mon compte">
+            <span class="home-mobile-icon" aria-hidden="true">${renderUiIcon("user")}</span>
+            <span class="home-action-tooltip">Mon compte</span>
+          </button>
         </div>
       </section>
       ${renderHomeOverlay(state, selectors)}
@@ -142,6 +158,15 @@ function renderUiIcon(name) {
       </svg>
     `;
   }
+  if (name === "menu") {
+    return `
+      <svg viewBox="0 0 24 24" class="ui-icon" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 7h16"></path>
+        <path d="M4 12h16"></path>
+        <path d="M4 17h16"></path>
+      </svg>
+    `;
+  }
   if (name === "close") {
     return `
       <svg viewBox="0 0 24 24" class="ui-icon" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -157,6 +182,16 @@ function renderUiIcon(name) {
         <rect x="4.5" y="7.5" width="6.5" height="11" rx="1.8" transform="rotate(-14 4.5 7.5)"></rect>
         <rect x="8.75" y="6.2" width="6.5" height="11.5" rx="1.8" transform="rotate(-4 8.75 6.2)"></rect>
         <rect x="13" y="6.5" width="6.5" height="11.5" rx="1.8" transform="rotate(8 13 6.5)"></rect>
+      </svg>
+    `;
+  }
+  if (name === "coin") {
+    return `
+      <svg viewBox="0 0 24 24" class="ui-icon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="8"></circle>
+        <circle cx="12" cy="12" r="4.4"></circle>
+        <path d="M12 9.2v5.6"></path>
+        <path d="M10.1 10.5c.3-.7 1.1-1.3 1.9-1.3 1 0 1.8.6 1.8 1.5 0 1.1-1 1.4-1.9 1.7-.9.3-1.9.6-1.9 1.7 0 .9.8 1.5 1.9 1.5.8 0 1.5-.4 1.8-1"></path>
       </svg>
     `;
   }
@@ -215,6 +250,14 @@ function renderUiIcon(name) {
         <path d="M5 14h3l4 4V6L8 10H5z"></path>
         <path d="M16 9.5a4.5 4.5 0 0 1 0 5"></path>
         <path d="M18.8 7a8 8 0 0 1 0 10"></path>
+      </svg>
+    `;
+  }
+  if (name === "settings") {
+    return `
+      <svg viewBox="0 0 24 24" class="ui-icon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="2.6"></circle>
+        <path d="M19.4 15a1 1 0 0 0 .2 1.1l.1.1a1.8 1.8 0 0 1 0 2.5 1.8 1.8 0 0 1-2.5 0l-.1-.1a1 1 0 0 0-1.1-.2 1 1 0 0 0-.6.9v.3A1.8 1.8 0 0 1 13.6 22h-3.2a1.8 1.8 0 0 1-1.8-1.8v-.2a1 1 0 0 0-.7-.9 1 1 0 0 0-1 .2l-.2.1a1.8 1.8 0 0 1-2.5 0 1.8 1.8 0 0 1 0-2.5l.1-.1a1 1 0 0 0 .2-1.1 1 1 0 0 0-.9-.6h-.3A1.8 1.8 0 0 1 2 13.6v-3.2a1.8 1.8 0 0 1 1.8-1.8h.2a1 1 0 0 0 .9-.7 1 1 0 0 0-.2-1l-.1-.2a1.8 1.8 0 0 1 0-2.5 1.8 1.8 0 0 1 2.5 0l.1.1a1 1 0 0 0 1.1.2h.1a1 1 0 0 0 .6-.9v-.3A1.8 1.8 0 0 1 10.4 2h3.2a1.8 1.8 0 0 1 1.8 1.8v.2a1 1 0 0 0 .7.9 1 1 0 0 0 1-.2l.2-.1a1.8 1.8 0 0 1 2.5 0 1.8 1.8 0 0 1 0 2.5l-.1.1a1 1 0 0 0-.2 1.1v.1a1 1 0 0 0 .9.6h.3A1.8 1.8 0 0 1 22 10.4v3.2a1.8 1.8 0 0 1-1.8 1.8H20a1 1 0 0 0-.9.7z"></path>
       </svg>
     `;
   }
