@@ -360,7 +360,7 @@ async function handleAction(action) {
     if (state.matchResolved || state.phase === "match-end") {
       state.screen = "home";
       state.homePanel = "play";
-      openStakeModal();
+      openHomeOverlay("play");
       return;
     }
     startMatch();
@@ -388,6 +388,9 @@ async function handleAction(action) {
     closeModal();
   }
   if (action === "close-home-overlay") {
+    if (state.matchmaking.status !== "idle") {
+      return;
+    }
     playSound(state, "button");
     closeHomeOverlay();
   }
@@ -438,7 +441,12 @@ function startMatch() {
   state.matchResolved = false;
   state.matchStartedAt = new Date().toISOString();
   state.inactivity = { timeoutCount: 0 };
+  const matchmakingSummary = buildMatchmakingSummary();
+  resetMatchmakingState();
   pushLog("Nouvelle partie en 701 points.");
+  if (matchmakingSummary) {
+    pushLog(matchmakingSummary);
+  }
   startRound();
 }
 
@@ -830,6 +838,7 @@ function goToHome() {
   state.homeMenuOpen = false;
   state.homeOverlay = { type: null, tab: "profile" };
   state.gameOverlay = { type: null };
+  resetMatchmakingState();
   if (state.user) {
     if (state.user.authSource !== "api") {
       const granted = applyDailyCredits(state.user);
@@ -857,6 +866,7 @@ async function logout() {
   state.homeMenuOpen = false;
   state.homeOverlay = { type: null, tab: "profile" };
   state.gameOverlay = { type: null };
+  resetMatchmakingState();
   clearSession();
   render();
 }
@@ -895,6 +905,9 @@ function openHomeOverlay(type) {
 }
 
 function closeHomeOverlay() {
+  if (state.matchmaking.status !== "idle") {
+    return;
+  }
   state.homeMenuOpen = false;
   state.homeOverlay = { type: null, tab: "profile" };
   render();
@@ -934,9 +947,13 @@ async function enterTable(stake) {
         lastDailyCreditAt: result.wallet?.lastDailyCreditAt || state.user.wallet.lastDailyCreditAt,
       };
       state.modal = { type: null, error: "" };
-      state.homeNotice = `Table ${formatCurrency(stake)} ouverte côté serveur.`;
+      state.homeNotice = "";
       persistSession(state);
-      startMatch();
+      await beginMatchmaking({
+        stake,
+        matchId: result.table.matchId,
+        authSource: "api",
+      });
       return;
     } catch (error) {
       const message = error.message || "Impossible de créer le match côté serveur.";
@@ -950,9 +967,13 @@ async function enterTable(stake) {
   state.user.wallet.balance -= stake;
   state.currentTable = createTableSelection(stake);
   state.modal = { type: null, error: "" };
-  state.homeNotice = `Table ${formatCurrency(stake)} sélectionnée.`;
+  state.homeNotice = "";
   persistSession(state);
-  startMatch();
+  await beginMatchmaking({
+    stake,
+    matchId: null,
+    authSource: "local",
+  });
 }
 
 function settleCurrentMatch() {
@@ -1119,6 +1140,151 @@ function getDisplayName() {
 function getInitials() {
   const source = state.user?.profile?.pseudo || state.user?.username || "JO";
   return source.slice(0, 2).toUpperCase();
+}
+
+async function beginMatchmaking({ stake, matchId, authSource }) {
+  const requestId = Date.now();
+  state.homeMenuOpen = false;
+  state.modal = { type: null, error: "" };
+  state.homeOverlay = { type: "play", tab: "tables" };
+  state.matchmaking = {
+    status: "searching",
+    requestId,
+    stake,
+    matchId,
+    seats: createWaitingSeats(),
+    humansFound: 0,
+    botsFilled: 0,
+    noPlayersFound: false,
+    message: "Recherche de joueurs en cours.",
+  };
+  render();
+
+  await wait(1200);
+  if (state.matchmaking.requestId !== requestId) {
+    return;
+  }
+
+  const result =
+    authSource === "api" && state.user?.id && matchId
+      ? await apiClient.prepareMatch(state.user.id, matchId)
+      : simulateLocalMatchmaking(stake);
+
+  if (state.matchmaking.requestId !== requestId) {
+    return;
+  }
+
+  state.currentTable = {
+    ...(state.currentTable || createTableSelection(stake)),
+    ...(result.table || {}),
+    seatAssignments: result.lobby.seats,
+    humansFound: result.lobby.humanOpponentsFound,
+    botsFilled: result.lobby.botsFilled,
+  };
+  state.matchmaking = {
+    status: "ready",
+    requestId,
+    stake,
+    matchId: result.table?.matchId || matchId,
+    seats: result.lobby.seats,
+    humansFound: result.lobby.humanOpponentsFound,
+    botsFilled: result.lobby.botsFilled,
+    noPlayersFound: result.lobby.noPlayersFound,
+    message: result.lobby.message,
+  };
+  render();
+
+  await wait(state.matchmaking.noPlayersFound ? 1800 : 1000);
+  if (state.matchmaking.requestId !== requestId) {
+    return;
+  }
+
+  startMatch();
+}
+
+function resetMatchmakingState() {
+  state.matchmaking = {
+    status: "idle",
+    requestId: 0,
+    stake: null,
+    matchId: null,
+    seats: [],
+    humansFound: 0,
+    botsFilled: 0,
+    noPlayersFound: false,
+    message: "",
+  };
+}
+
+function createWaitingSeats() {
+  return [
+    { seat: 0, team: 0, role: "YOU", displayName: "Vous", isCurrentUser: true },
+    { seat: 1, team: 1, role: "WAITING", displayName: "Recherche...", isCurrentUser: false },
+    { seat: 2, team: 0, role: "WAITING", displayName: "Recherche...", isCurrentUser: false },
+    { seat: 3, team: 1, role: "WAITING", displayName: "Recherche...", isCurrentUser: false },
+  ];
+}
+
+function simulateLocalMatchmaking(stake) {
+  const roll = Math.random();
+  const humanOpponentsFound = roll < 0.2 ? 0 : roll < 0.55 ? 1 : roll < 0.8 ? 2 : 3;
+  const remoteNames = ["Clara", "Noah", "Lina", "Mael", "Jade", "Sacha"];
+  const seatTemplates = [
+    { seat: 1, team: 1, botName: "Bot droite" },
+    { seat: 2, team: 0, botName: "Partenaire" },
+    { seat: 3, team: 1, botName: "Bot gauche" },
+  ];
+  const seats = [
+    { seat: 0, team: 0, role: "YOU", displayName: "Vous", isCurrentUser: true },
+    ...seatTemplates.map((slot, index) => ({
+      seat: slot.seat,
+      team: slot.team,
+      role: index < humanOpponentsFound ? "HUMAN" : "BOT",
+      displayName: index < humanOpponentsFound ? remoteNames[index] : slot.botName,
+      isCurrentUser: false,
+    })),
+  ];
+  const botsFilled = 3 - humanOpponentsFound;
+
+  return {
+    table: {
+      ...createTableSelection(stake),
+      matchId: `local-${Date.now()}`,
+      status: "IN_PROGRESS",
+      startedAt: new Date().toISOString(),
+      humansFound: humanOpponentsFound,
+      botsFilled,
+    },
+    lobby: {
+      seats,
+      humanOpponentsFound,
+      botsFilled,
+      noPlayersFound: humanOpponentsFound === 0,
+      message:
+        humanOpponentsFound === 0
+          ? "Aucun joueur disponible n'a été trouvé. La table est complétée par des bots."
+          : botsFilled > 0
+            ? `Table complétée avec ${humanOpponentsFound} joueur${humanOpponentsFound > 1 ? "s" : ""} et ${botsFilled} bot${botsFilled > 1 ? "s" : ""}.`
+            : "Quatre joueurs sont prêts. La partie démarre.",
+    },
+  };
+}
+
+function buildMatchmakingSummary() {
+  if (!state.currentTable) return "";
+  if (state.currentTable.humansFound === 0) {
+    return "Aucun joueur disponible n'a été trouvé. La table démarre contre trois bots.";
+  }
+  if (state.currentTable.botsFilled > 0) {
+    return `Table prête: ${state.currentTable.humansFound} joueur(s) trouvé(s), ${state.currentTable.botsFilled} bot(s) ajoutés.`;
+  }
+  return "Table complète: quatre places ont été attribuées.";
+}
+
+function wait(durationMs) {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, durationMs);
+  });
 }
 
 function getPlayerLabel(player) {

@@ -482,6 +482,7 @@ export function renderModal(state) {
 
 function renderHomeOverlay(state, selectors) {
   if (!state.homeOverlay?.type) return "";
+  const overlayLocked = state.homeOverlay.type === "play" && state.matchmaking?.status !== "idle";
 
   const title =
     state.homeOverlay.type === "play"
@@ -510,10 +511,14 @@ function renderHomeOverlay(state, selectors) {
       <section class="panel screen-overlay-card" role="dialog" aria-modal="true" aria-label="${title}">
         <div class="screen-overlay-head">
           <div class="screen-overlay-title-group">
-            <button class="secondary icon-only-button" type="button" data-action="close-home-overlay" aria-label="Retour à l'accueil">${renderUiIcon("home")}</button>
+            ${overlayLocked
+              ? `<span class="home-top-icon home-top-icon-static" aria-hidden="true">${renderUiIcon("cards")}</span>`
+              : `<button class="secondary icon-only-button" type="button" data-action="close-home-overlay" aria-label="Retour à l'accueil">${renderUiIcon("home")}</button>`}
             <h2 class="section-title">${title}</h2>
           </div>
-          <button class="secondary icon-only-button" data-action="close-home-overlay" aria-label="Fermer">${renderUiIcon("close")}</button>
+          ${overlayLocked
+            ? `<span class="home-top-icon home-top-icon-static" aria-hidden="true">${renderUiIcon("log")}</span>`
+            : `<button class="secondary icon-only-button" data-action="close-home-overlay" aria-label="Fermer">${renderUiIcon("close")}</button>`}
         </div>
         <div class="screen-overlay-body">
           ${content}
@@ -737,6 +742,10 @@ function renderAdminOverlay(state) {
 }
 
 function renderPlayOverlay(state) {
+  if (state.matchmaking?.status && state.matchmaking.status !== "idle") {
+    return renderMatchmakingOverlay(state);
+  }
+
   return `
     <div class="overlay-stack account-overlay-stack">
       <div class="overlay-kpi-grid">
@@ -777,6 +786,64 @@ function renderPlayOverlay(state) {
       <div class="overlay-footnote">Perdants: mise perdue. Gagnants: 66% de la table partagée.</div>
     </div>
   `;
+}
+
+function renderMatchmakingOverlay(state) {
+  const matchmaking = state.matchmaking;
+  const searching = matchmaking.status === "searching";
+  const waitingCopy = searching
+    ? "Patiente pendant que nous attribuons les places autour de la table."
+    : matchmaking.message;
+
+  return `
+    <div class="overlay-stack matchmaking-overlay-stack">
+      <div class="panel overlay-info-card matchmaking-hero-card">
+        <small>Recherche de table</small>
+        <strong>${searching ? "Nous cherchons des joueurs..." : "Table prête"}</strong>
+        <span>${escapeHtml(waitingCopy)}</span>
+        <div class="chip-row">
+          <span class="badge highlight">Table ${formatCurrency(matchmaking.stake || 0)}</span>
+          <span class="badge">${searching ? "Attribution en cours" : "4 places attribuées"}</span>
+        </div>
+      </div>
+
+      <div class="panel overlay-info-card matchmaking-seat-card">
+        <h3 class="section-title">Places attribuées</h3>
+        <div class="matchmaking-seat-grid">
+          ${matchmaking.seats.map((seat) => `
+            <article class="matchmaking-seat-item matchmaking-seat-${String(seat.role || "WAITING").toLowerCase()}">
+              <small>Place ${seat.seat + 1}</small>
+              <strong>${escapeHtml(seat.displayName || "En attente")}</strong>
+              <span>${renderSeatRoleLabel(seat)}</span>
+            </article>
+          `).join("")}
+        </div>
+      </div>
+
+      <div class="panel overlay-info-card matchmaking-status-card">
+        <div class="overlay-kpi-grid overlay-kpi-grid-2">
+          <div class="overlay-kpi-card">
+            <small>Joueurs trouvés</small>
+            <strong>${1 + Number(matchmaking.humansFound || 0)}</strong>
+            <span>toi inclus</span>
+          </div>
+          <div class="overlay-kpi-card">
+            <small>Bots ajoutés</small>
+            <strong>${matchmaking.botsFilled || 0}</strong>
+            <span>${matchmaking.noPlayersFound ? "aucun joueur dispo" : "table complétée"}</span>
+          </div>
+        </div>
+        ${matchmaking.noPlayersFound ? `<div class="form-success matchmaking-info-banner">Aucun joueur disponible n'a été trouvé. La partie démarre contre des bots.</div>` : ""}
+      </div>
+    </div>
+  `;
+}
+
+function renderSeatRoleLabel(seat) {
+  if (seat.isCurrentUser || seat.role === "YOU") return "Toi";
+  if (seat.role === "HUMAN") return "Joueur trouvé";
+  if (seat.role === "BOT") return "Bot de complétion";
+  return "En attente";
 }
 
 function renderRewardsPanel(state) {

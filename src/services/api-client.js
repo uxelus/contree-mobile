@@ -52,6 +52,12 @@ export const apiClient = {
       body: JSON.stringify(input),
     });
   },
+  prepareMatch(userId, matchId) {
+    return request(`/matches/${matchId}/prepare`, {
+      method: "POST",
+      headers: { "x-dev-user-id": userId },
+    });
+  },
   settleMatch(userId, matchId, input) {
     return request(`/matches/${matchId}/settle`, {
       method: "POST",

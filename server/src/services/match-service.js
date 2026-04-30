@@ -15,6 +15,19 @@ const BOT_PARTICIPANTS = [
   { seat: 3, team: 1, displayName: "Bot gauche" },
 ];
 
+const SIMULATED_REMOTE_PLAYER_NAMES = [
+  "Clara",
+  "Noah",
+  "Lina",
+  "Mael",
+  "Jade",
+  "Ethan",
+  "Mila",
+  "Sacha",
+  "Nina",
+  "Lucas",
+];
+
 export async function createMatchForUser(userId, input) {
   const stake = Number(input.stake || 0);
 
@@ -49,10 +62,9 @@ export async function createMatchForUser(userId, input) {
     const match = await tx.match.create({
       data: {
         gameModeId: gameMode.id,
-        status: MatchStatus.IN_PROGRESS,
+        status: MatchStatus.PENDING,
         stake,
         targetScore: gameMode.targetScore || 701,
-        startedAt: new Date(),
         participants: {
           create: [
             {
@@ -62,10 +74,6 @@ export async function createMatchForUser(userId, input) {
               team: HUMAN_TEAM_INDEX,
               role: ParticipantRole.HUMAN,
             },
-            ...BOT_PARTICIPANTS.map((participant) => ({
-              ...participant,
-              role: ParticipantRole.BOT,
-            })),
           ],
         },
       },
@@ -97,8 +105,107 @@ export async function createMatchForUser(userId, input) {
   });
 
   return {
-    table: createServerTableSelection(stake, result.match.id, result.match.startedAt?.toISOString()),
+    table: createServerTableSelection(stake, result.match.id, null, {
+      status: result.match.status,
+    }),
     wallet: result.wallet,
+  };
+}
+
+export async function prepareMatchForUser(userId, matchId) {
+  const match = await prisma.match.findUnique({
+    where: { id: matchId },
+    include: {
+      gameMode: true,
+      participants: true,
+    },
+  });
+
+  if (!match) {
+    throw new HttpError(404, "Match introuvable.");
+  }
+
+  const ownerParticipant = match.participants.find((participant) => participant.userId === userId);
+  if (!ownerParticipant) {
+    throw new HttpError(403, "Ce match n'appartient pas à ce joueur.");
+  }
+
+  if (![MatchStatus.PENDING, MatchStatus.IN_PROGRESS].includes(match.status)) {
+    throw new HttpError(400, "Ce match ne peut plus être préparé.");
+  }
+
+  let hydratedMatch = match;
+  let humanOpponentsFound = match.participants.filter(
+    (participant) => participant.role === ParticipantRole.HUMAN && participant.userId !== userId
+  ).length;
+
+  if (match.status === MatchStatus.PENDING && match.participants.length === 1) {
+    humanOpponentsFound = pickHumanOpponentCount();
+    const seatSlots = shuffle([...BOT_PARTICIPANTS]);
+    const humanSeatIds = new Set(seatSlots.slice(0, humanOpponentsFound).map((slot) => slot.seat));
+    const participantRows = BOT_PARTICIPANTS.map((slot, index) => {
+      if (humanSeatIds.has(slot.seat)) {
+        return {
+          matchId,
+          seat: slot.seat,
+          team: slot.team,
+          displayName: pickRemotePlayerName(match.id, slot.seat, index),
+          role: ParticipantRole.HUMAN,
+        };
+      }
+
+      return {
+        matchId,
+        seat: slot.seat,
+        team: slot.team,
+        displayName: slot.displayName,
+        role: ParticipantRole.BOT,
+      };
+    });
+
+    const startedAt = new Date();
+
+    await prisma.$transaction(async (tx) => {
+      await tx.matchParticipant.createMany({
+        data: participantRows,
+      });
+
+      await tx.match.update({
+        where: { id: matchId },
+        data: {
+          status: MatchStatus.IN_PROGRESS,
+          startedAt,
+        },
+      });
+    });
+
+    hydratedMatch = await prisma.match.findUnique({
+      where: { id: matchId },
+      include: {
+        gameMode: true,
+        participants: true,
+      },
+    });
+  }
+
+  if (!hydratedMatch) {
+    throw new HttpError(500, "Impossible de préparer le match.");
+  }
+
+  const lobby = buildLobbySnapshot(hydratedMatch, userId, humanOpponentsFound);
+
+  return {
+    table: createServerTableSelection(
+      hydratedMatch.stake,
+      hydratedMatch.id,
+      hydratedMatch.startedAt?.toISOString() || null,
+      {
+        status: hydratedMatch.status,
+        humansFound: lobby.humanOpponentsFound,
+        botsFilled: lobby.botsFilled,
+      }
+    ),
+    lobby,
   };
 }
 
@@ -302,4 +409,65 @@ export async function forfeitMatchForUser(userId, matchId) {
     stake: match.stake,
     netChange: -match.stake,
   };
+}
+
+function buildLobbySnapshot(match, userId, humanOpponentsFound) {
+  const seats = [0, 1, 2, 3].map((seat) => {
+    const participant = match.participants.find((entry) => entry.seat === seat);
+    if (!participant) {
+      return {
+        seat,
+        team: seat === 0 || seat === 2 ? 0 : 1,
+        role: "WAITING",
+        displayName: "En attente",
+        isCurrentUser: false,
+      };
+    }
+
+    return {
+      seat,
+      team: participant.team,
+      role: participant.userId === userId ? "YOU" : participant.role,
+      displayName: participant.userId === userId ? "Vous" : participant.displayName,
+      isCurrentUser: participant.userId === userId,
+    };
+  });
+
+  const botsFilled = seats.filter((seat) => seat.role === ParticipantRole.BOT).length;
+  const noPlayersFound = humanOpponentsFound === 0;
+
+  return {
+    ready: match.status === MatchStatus.IN_PROGRESS,
+    humanOpponentsFound,
+    botsFilled,
+    noPlayersFound,
+    seats,
+    message: noPlayersFound
+      ? "Aucun joueur disponible n'a été trouvé. La table est complétée par des bots."
+      : botsFilled > 0
+        ? `Table complétée avec ${humanOpponentsFound} joueur${humanOpponentsFound > 1 ? "s" : ""} et ${botsFilled} bot${botsFilled > 1 ? "s" : ""}.`
+        : "Quatre joueurs sont prêts. La partie démarre.",
+  };
+}
+
+function pickHumanOpponentCount() {
+  const roll = Math.random();
+  if (roll < 0.22) return 0;
+  if (roll < 0.56) return 1;
+  if (roll < 0.82) return 2;
+  return 3;
+}
+
+function pickRemotePlayerName(matchId, seat, index) {
+  const seed = [...`${matchId}-${seat}-${index}`].reduce((sum, char) => sum + char.charCodeAt(0), 0);
+  return SIMULATED_REMOTE_PLAYER_NAMES[seed % SIMULATED_REMOTE_PLAYER_NAMES.length];
+}
+
+function shuffle(values) {
+  const copy = [...values];
+  for (let index = copy.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [copy[index], copy[swapIndex]] = [copy[swapIndex], copy[index]];
+  }
+  return copy;
 }

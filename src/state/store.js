@@ -53,6 +53,17 @@ export function createInitialState() {
       turnTimeLimitSeconds: 45,
       maxTimeoutsPerMatch: 3,
     },
+    matchmaking: {
+      status: "idle",
+      requestId: 0,
+      stake: null,
+      matchId: null,
+      seats: [],
+      humansFound: 0,
+      botsFilled: 0,
+      noPlayersFound: false,
+      message: "",
+    },
     inactivity: {
       timeoutCount: 0,
     },

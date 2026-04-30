@@ -275,6 +275,10 @@ button {
   background: rgba(31, 47, 38, 0.06);
 }
 
+.home-top-icon-static {
+  pointer-events: none;
+}
+
 .ui-icon {
   width: 24px;
   height: 24px;
@@ -547,6 +551,74 @@ button {
 
 .compact-stake-card.disabled {
   opacity: 0.4;
+}
+
+.matchmaking-overlay-stack {
+  gap: 12px;
+}
+
+.matchmaking-hero-card strong {
+  display: block;
+  margin-top: 2px;
+}
+
+.matchmaking-seat-card {
+  padding: 14px;
+}
+
+.matchmaking-seat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.matchmaking-seat-item {
+  display: grid;
+  gap: 3px;
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid rgba(31, 47, 38, 0.08);
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.matchmaking-seat-item small {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.matchmaking-seat-item strong {
+  font-size: 0.98rem;
+}
+
+.matchmaking-seat-item span {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.matchmaking-seat-you {
+  background: linear-gradient(180deg, rgba(44, 122, 92, 0.12), rgba(255, 255, 255, 0.88));
+  border-color: rgba(44, 122, 92, 0.18);
+}
+
+.matchmaking-seat-human {
+  background: linear-gradient(180deg, rgba(96, 131, 214, 0.14), rgba(255, 255, 255, 0.88));
+  border-color: rgba(96, 131, 214, 0.18);
+}
+
+.matchmaking-seat-bot {
+  background: linear-gradient(180deg, rgba(188, 143, 69, 0.16), rgba(255, 255, 255, 0.88));
+  border-color: rgba(188, 143, 69, 0.2);
+}
+
+.matchmaking-seat-waiting {
+  background: rgba(255, 255, 255, 0.56);
+  border-style: dashed;
+  border-color: rgba(31, 47, 38, 0.12);
+}
+
+.matchmaking-info-banner {
+  margin-top: 2px;
 }
 
 .overlay-form {

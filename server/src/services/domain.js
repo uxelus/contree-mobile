@@ -42,11 +42,12 @@ export function getTablePayoutPerWinner(stake) {
   return Math.round((Number(stake || 0) * 4 * 0.66) / 2);
 }
 
-export function createServerTableSelection(stake, matchId, startedAt = new Date().toISOString()) {
+export function createServerTableSelection(stake, matchId, startedAt = null, extras = {}) {
   return {
     matchId,
     stake,
     payoutPerWinner: getTablePayoutPerWinner(stake),
     startedAt,
+    ...extras,
   };
 }
